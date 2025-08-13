@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WarSim — Square Invasion Simulator (100×100)</title>
+  <style>
+    :root{ --bg:#0f1220; --panel:#161a2e; --panel-2:#1b2140; --ink:#e8ebff; --muted:#9aa4d6; --accent:#6c8cff; --ok:#35d39e; --warn:#ffb547; --bad:#ff6b6b; --a:#ff4d4d; --a-oc:#b30000; --b:#4cd36b; --b-oc:#0e8a2d; --sea:#0b2c5a; --river:#66ccff; --mount:#555555; --road:#0d0d0d; --city:#a04cff; }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0; font-family: ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial; color:var(--ink); background:radial-gradient(1200px 800px at 15% -10%,#1a1f3b 0%, #0f1220 55%) fixed;}
+    .app{display:grid; grid-template-columns: 380px 1fr; gap:16px; height:100vh; padding:16px}
+    .panel{background:linear-gradient(180deg,var(--panel),var(--panel-2)); border-radius:16px; border:1px solid #20264a; box-shadow: 0 10px 30px rgba(0,0,0,.3);}    
+    .left{display:flex; flex-direction:column; gap:12px; padding:16px; overflow:auto}
+    .section{border:1px solid #222950; border-radius:12px; padding:12px; background:rgba(0,0,0,.15)}
+    .section h3{margin:0 0 8px 0; font-size:14px; letter-spacing:.4px; color:var(--muted)}
+    .row{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+
+    .toolbar{display:flex; flex-direction:column; gap:8px; max-height:60vh; overflow:auto}
+    .tool{appearance:none; border:1px solid #2b315e; background:#12162a; color:var(--ink); padding:8px; border-radius:10px; font-size:12px; cursor:pointer; display:flex; align-items:center; gap:8px; justify-content:flex-start}
+    .tool[data-active="true"]{border-color:var(--accent); box-shadow:0 0 0 2px rgba(108,140,255,.25) inset}
+    .swatch{width:14px; height:14px; border-radius:4px; border:1px solid rgba(255,255,255,.25)}
+
+    .btn{appearance:none; border:1px solid #2b315e; background:linear-gradient(180deg,#1f2548,#1a2147); color:var(--ink); padding:10px 12px; border-radius:10px; font-size:13px; cursor:pointer}
+    .btn:active{transform:translateY(1px)}
+    .btn.ok{border-color:#1b6b54; background:linear-gradient(180deg,#1e7057,#1b614c)}
+    .btn.warn{border-color:#6b4d1b; background:linear-gradient(180deg,#70521e,#61491b)}
+    .btn.bad{border-color:#6b1b1b; background:linear-gradient(180deg,#70201e,#611b1b)}
+
+    label{font-size:12px; color:var(--muted)}
+    input[type="number"], input[type="text"], select{width:100%; background:#101434; border:1px solid #28305e; color:var(--ink); padding:8px 10px; border-radius:10px; font-size:13px}
+    .small{font-size:11px; color:var(--muted)}
+    .pill{padding:4px 8px; border-radius:999px; background:#13183a; border:1px solid #263064; color:#a9b5ff; font-size:11px}
+
+    .grid{position:relative; border-radius:16px; overflow:hidden}
+    .topbar{display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid #222950}
+    .meter{height:8px; width:160px; background:#151a38; border:1px solid #262d5e; border-radius:999px; overflow:hidden}
+    .meter .fillA{height:100%; background:linear-gradient(90deg,#ff5e5e,#b30000)}
+    .meter .fillB{height:100%; background:linear-gradient(90deg,#4cd36b,#0e8a2d)}
+
+    .board-sizer{position:absolute; inset:12px; display:flex; align-items:center; justify-content:center}
+    .board-viewport{position:relative; width:100%; height:100%;}
+    .board-fixed{position:absolute; width:1920px; height:1080px; transform-origin: top left}
+
+    #boardCanvas{display:block; width:1920px; height:1080px; background:#0b0f22}
+    .log{position:absolute; right:12px; bottom:12px; width:360px; max-height:40%; overflow:auto; background:rgba(0,0,0,.35); border:1px solid #293061; border-radius:12px; padding:10px; font-size:12px}
+    .log p{margin:.25em 0}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- LEFT PANEL -->
+    <aside class="panel left">
+      <div class="topbar" style="border:none; padding:0 4px 8px 4px">
+        <div style="font-weight:700">⚔️ WarSim — Square Designer</div>
+        <div class="row">
+          <span class="pill">Canvas: 1920×1080</span>
+          <span class="pill">Grid: 100×100 (squares)</span>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>1) Map Tools</h3>
+        <div class="toolbar" id="toolbox"></div>
+        <div class="row" style="margin-top:8px">
+          <label>Brush (cells radius)</label>
+          <input type="range" id="brushSize" min="1" max="6" step="1" value="1"/>
+          <span class="pill" id="brushSizeVal">r=1</span>
+        </div>
+        <div class="row" style="margin-top:6px; justify-content:space-between">
+          <button class="btn" id="btnClear">Clear Map</button>
+          <button class="btn" id="btnSave">Save</button>
+          <button class="btn" id="btnLoad">Load</button>
+        </div>
+        <div class="row" style="margin-top:6px; justify-content:space-between">
+          <button class="btn" id="btnExport">Export JSON</button>
+          <input type="file" id="importFile" accept="application/json" style="display:none"/>
+          <button class="btn" id="btnImport">Import</button>
+        </div>
+        <div class="small" style="margin-top:8px">Use <b>Fill</b> (🪣) to replace contiguous regions of identical terrain with the selected paint tool.</div>
+      </div>
+
+      <div class="section">
+        <h3>2) Forces & Placement</h3>
+        <div class="row">
+          <div style="flex:1">
+            <label>Country A forces (thousands)</label>
+            <input type="number" id="forcesA" min="0" value="50"/>
+          </div>
+          <div style="flex:1">
+            <label>Country B forces (thousands)</label>
+            <input type="number" id="forcesB" min="0" value="50"/>
+          </div>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <button class="btn" id="placeA">Place A <span class="pill" id="remA">50 left</span></button>
+          <button class="btn" id="placeB">Place B <span class="pill" id="remB">50 left</span></button>
+          <button class="btn" id="eraseUnits">Erase</button>
+        </div>
+        <div class="small" style="margin-top:8px">Max <b>10</b> friendly units per cell; from <b>5+</b> units, a <b>−15%</b> penalty per extra unit applies to all in that cell.</div>
+      </div>
+
+      <div class="section">
+        <h3>3) Modifiers</h3>
+        <div class="row">
+          <div style="flex:1">
+            <label>Technology A (×)</label>
+            <input type="number" id="techA" min="0" step="0.1" value="1.0"/>
+          </div>
+          <div style="flex:1">
+            <label>Technology B (×)</label>
+            <input type="number" id="techB" min="0" step="0.1" value="1.0"/>
+          </div>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <div style="flex:1">
+            <label>Reinforce A (units/wave)</label>
+            <input type="number" id="reinforceA" min="0" value="2"/>
+          </div>
+          <div style="flex:1">
+            <label>Reinforce B (units/wave)</label>
+            <input type="number" id="reinforceB" min="0" value="2"/>
+          </div>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <div style="flex:1">
+            <label>Reinforce interval (steps)</label>
+            <input type="number" id="reinforceSteps" min="1" value="20"/>
+          </div>
+          <div style="flex:1">
+            <label>Simulation speed (steps/sec)</label>
+            <input type="number" id="simSpeed" min="1" max="60" value="8"/>
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px; gap:12px">
+          <label style="display:flex; align-items:center; gap:8px"><input type="checkbox" id="reinforceCitiesA"> A: deploy from controlled cities</label>
+          <label style="display:flex; align-items:center; gap:8px"><input type="checkbox" id="reinforceCitiesB"> B: deploy from controlled cities</label>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>4) Run Simulation</h3>
+        <div class="row">
+          <button class="btn ok" id="btnStart">▶ Start</button>
+          <button class="btn" id="btnPause">⏸ Pause</button>
+          <button class="btn bad" id="btnReset">⟲ Reset</button>
+        </div>
+        <div class="row" style="margin-top:8px; justify-content:space-between">
+          <div class="pill">Priorities: (1) border garrison (exactly one) → (2) border engage weakest within 5 → (3) capture nearest high‑score cells → (4) take back national cities → defend cities → regroup → hunt → avoid</div>
+          <div class="row"><span class="pill" id="stepCount">Step 0</span></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT: BOARD -->
+    <main class="panel grid">
+      <div class="topbar">
+        <div class="row" style="gap:16px">
+          <div style="font-weight:700">Battlefield (Squares)</div>
+          <div class="row">
+            <span class="pill">A tech ×<span id="hudTechA">1.0</span></span>
+            <span class="pill">B tech ×<span id="hudTechB">1.0</span></span>
+            <span class="pill">Reinf: <span id="hudReinf">2/20</span></span>
+          </div>
+        </div>
+        <div class="row">
+          <span class="pill" style="background:rgba(255,93,93,.15); border-color:#6d2e2e">A points</span>
+          <div class="meter"><div class="fillA" id="meterA" style="width:0%"></div></div>
+          <span id="statA">0%</span>
+          <span class="pill" style="background:rgba(84,211,116,.15); border-color:#2e6d3c; margin-left:12px">B points</span>
+          <div class="meter"><div class="fillB" id="meterB" style="width:0%"></div></div>
+          <span id="statB">0%</span>
+        </div>
+      </div>
+      <div class="board-sizer">
+        <div class="board-viewport" id="viewport">
+          <div class="board-fixed" id="fixed">
+            <canvas id="boardCanvas" width="1920" height="1080"></canvas>
+            <div class="log" id="log"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // ======= GRID CONFIG (Squares 100×100) =======
+    const W=1920, H=1080; const COLS=100, ROWS=100;
+    const CELL = Math.max(6, Math.floor(Math.min(W/COLS, H/ROWS))); // square size
+    const GRID_W = CELL*COLS, GRID_H = CELL*ROWS; const OFFSET_X=(W-GRID_W)/2, OFFSET_Y=(H-GRID_H)/2;
+
+    // Terrain & colors
+    const TERRAIN={ EMPTY:0, A:1, B:2, SEA:3, RIVER:4, MOUNT:5, ROAD:6, CITY:7, CAP_A:8, CAP_B:9 };
+    const COLORS={ [TERRAIN.A]:css('--a'), A_OCC:css('--a-oc'), [TERRAIN.B]:css('--b'), B_OCC:css('--b-oc'), [TERRAIN.SEA]:css('--sea'), [TERRAIN.RIVER]:css('--river'), [TERRAIN.MOUNT]:css('--mount'), [TERRAIN.ROAD]:css('--road'), [TERRAIN.CITY]:css('--city') };
+    function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+
+    // Map cell model
+    function emptyCell(){return {owner:0, occupiedBy:0, sea:false, river:false, mount:false, road:false, city:false, capA:false, capB:false, cityNative:0};}
+    let map = Array.from({length:ROWS},()=>Array.from({length:COLS}, emptyCell));
+
+    // Units
+    let units=[]; let nextUnitId=1; let poolA=50, poolB=50;
+    let capitalA=null, capitalB=null; // {x,y}
+    let globalCityBonus={1:0,2:0}; // 5% per foreign city controlled
+
+    // Modifiers
+    let techA=1, techB=1; let reinfA=2, reinfB=2, reinfInterval=20; let reinforceFromCities={1:false,2:false}; let step=0, running=false, raf=null, stepIntervalMs=125;
+
+    // UI state
+    let activeTool='paintA'; let lastPaint='paintA'; let brushRadius=1;
+
+    // Canvas
+    const canvas=document.getElementById('boardCanvas'); const ctx=canvas.getContext('2d');
+
+    // UI refs
+    const toolbox=document.getElementById('toolbox'); const brushSizeInput=document.getElementById('brushSize'); const brushSizeVal=document.getElementById('brushSizeVal');
+    const btnClear=document.getElementById('btnClear'); const btnSave=document.getElementById('btnSave'); const btnLoad=document.getElementById('btnLoad');
+    const btnExport=document.getElementById('btnExport'); const btnImport=document.getElementById('btnImport'); const importFile=document.getElementById('importFile');
+    const forcesAInput=document.getElementById('forcesA'); const forcesBInput=document.getElementById('forcesB'); const remA=document.getElementById('remA'); const remB=document.getElementById('remB');
+    const placeABtn=document.getElementById('placeA'); const placeBBtn=document.getElementById('placeB'); const eraseUnitsBtn=document.getElementById('eraseUnits');
+    const techAInput=document.getElementById('techA'); const techBInput=document.getElementById('techB'); const reinfAInput=document.getElementById('reinforceA'); const reinfBInput=document.getElementById('reinforceB'); const reinfStepsInput=document.getElementById('reinforceSteps'); const simSpeedInput=document.getElementById('simSpeed');
+    const btnStart=document.getElementById('btnStart'); const btnPause=document.getElementById('btnPause'); const btnReset=document.getElementById('btnReset');
+    const stepCount=document.getElementById('stepCount'); const hudTechA=document.getElementById('hudTechA'); const hudTechB=document.getElementById('hudTechB'); const hudReinf=document.getElementById('hudReinf');
+    const meterA=document.getElementById('meterA'); const meterB=document.getElementById('meterB'); const statA=document.getElementById('statA'); const statB=document.getElementById('statB'); const logEl=document.getElementById('log');
+    const reinforceCitiesACheck=document.getElementById('reinforceCitiesA'); const reinforceCitiesBCheck=document.getElementById('reinforceCitiesB');
+
+    // Tools
+    const TOOLS=[
+      {id:'paintA', label:'A Territory', color:COLORS[TERRAIN.A], icon:'🟥'},
+      {id:'paintB', label:'B Territory', color:COLORS[TERRAIN.B], icon:'🟩'},
+      {id:'paintSea', label:'Sea', color:COLORS[TERRAIN.SEA], icon:'🌊'},
+      {id:'paintRiver', label:'River', color:COLORS[TERRAIN.RIVER], icon:'🏞️'},
+      {id:'paintMount', label:'Mount', color:COLORS[TERRAIN.MOUNT], icon:'⛰️'},
+      {id:'paintRoad', label:'Road', color:COLORS[TERRAIN.ROAD], icon:'🛣️'},
+      {id:'paintCity', label:'City', color:COLORS[TERRAIN.CITY], icon:'🏙️'},
+      {id:'capA', label:'Capital A', color:COLORS[TERRAIN.CITY], icon:'★A'},
+      {id:'capB', label:'Capital B', color:COLORS[TERRAIN.CITY], icon:'★B'},
+      {id:'eraser', label:'Eraser', color:'#ffffff', icon:'🧽'},
+      {id:'fill', label:'Fill (uses current paint tool)', color:'#ffffff', icon:'🪣'},
+      {id:'unitA', label:'Place A Unit', color:'#ffd11a', icon:'✚A'},
+      {id:'unitB', label:'Place B Unit', color:'#99ff99', icon:'✚B'},
+      {id:'unitErase', label:'Erase Unit', color:'#ffffff', icon:'✖'}
+    ];
+    function makeToolButton(tool){ const b=document.createElement('button'); b.className='tool'; b.dataset.active=(tool.id===activeTool); b.id='tool_'+tool.id; b.innerHTML=`<span class="swatch" style="background:${tool.color}"></span> <span>${tool.icon}</span> <span>${tool.label}</span>`; b.onclick=()=>setActiveTool(tool.id); return b; }
+    function setActiveTool(id){ activeTool=id; if(['paintA','paintB','paintSea','paintRiver','paintMount','paintRoad','paintCity','capA','capB','eraser'].includes(id)) lastPaint=id; TOOLS.forEach(t=>{ const b=document.getElementById('tool_'+t.id); if(b) b.dataset.active=(t.id===id); }); }
+    TOOLS.forEach(t=>toolbox.appendChild(makeToolButton(t)));
+
+    // ======= Helpers =======
+    function inBounds(x,y){ return x>=0 && x<COLS && y>=0 && y<ROWS; }
+    function neighbors4(x,y){ return [{x:x-1,y},{x:x+1,y},{x,y:y-1},{x,y:y+1}].filter(p=>inBounds(p.x,p.y)); }
+    function pixelToCell(px,py){ return { x: Math.floor((px-OFFSET_X)/CELL), y: Math.floor((py-OFFSET_Y)/CELL) }; }
+    function cellToPixel(x,y){ return { px: OFFSET_X + x*CELL, py: OFFSET_Y + y*CELL }; }
+
+    // ======= Input & Painting =======
+    let isMouseDown=false; canvas.addEventListener('mousedown',e=>{isMouseDown=true; handlePaint(e,true);}); canvas.addEventListener('mousemove',e=>{if(isMouseDown) handlePaint(e,false);}); window.addEventListener('mouseup',()=>{isMouseDown=false;});
+    function getCellFromMouse(e){ const rect=canvas.getBoundingClientRect(); const scaleX=canvas.width/rect.width, scaleY=canvas.height/rect.height; const px=(e.clientX-rect.left)*scaleX, py=(e.clientY-rect.top)*scaleY; const c=pixelToCell(px,py); return {x:Math.max(0,Math.min(COLS-1,c.x)), y:Math.max(0,Math.min(ROWS-1,c.y))}; }
+
+    function forEachCellInRadius(x0,y0,rad,fn){ for(let y=y0-rad; y<=y0+rad; y++){
+      for(let x=x0-rad; x<=x0+rad; x++){
+        if(inBounds(x,y)) fn(x,y);
+      }
+    } }
+
+    function handlePaint(e,first){ const {x,y}=getCellFromMouse(e); if(!inBounds(x,y)) return; if(activeTool==='unitA' || activeTool==='unitB' || activeTool==='unitErase'){
+        if(activeTool==='unitA' && poolA>0){ if(getUnitsAt(x,y,1).length<10) { addUnit(1,x,y); poolA--; updatePools(); draw(); } else toast('🧱 Max 10 friendly units in a cell.'); }
+        else if(activeTool==='unitB' && poolB>0){ if(getUnitsAt(x,y,2).length<10) { addUnit(2,x,y); poolB--; updatePools(); draw(); } else toast('🧱 Max 10 friendly units in a cell.'); }
+        else if(activeTool==='unitErase'){ removeUnitAt(x,y); draw(); }
+        return;
+      }
+      if(activeTool==='fill'){ if(!lastPaint){ toast('Pick a paint tool then Fill.'); return; } floodFill(x,y,lastPaint); draw(); return; }
+      forEachCellInRadius(x,y,brushRadius-1,(cx,cy)=> applyPaint(cx,cy,activeTool)); draw(); }
+
+    function applyPaint(x,y,tool){ const c=map[y][x]; switch(tool){
+      case 'paintA': Object.assign(c, emptyCell(), {owner:1}); break;
+      case 'paintB': Object.assign(c, emptyCell(), {owner:2}); break;
+      case 'paintSea': Object.assign(c, emptyCell(), {sea:true}); break;
+      case 'paintRiver': c.river=true; c.sea=false; break;
+      case 'paintMount': c.mount=true; c.sea=false; break;
+      case 'paintRoad': c.road=true; break;
+      case 'paintCity': c.city=true; if(c.cityNative===0) c.cityNative = c.owner; break;
+      case 'capA': setCapital('A',x,y); break;
+      case 'capB': setCapital('B',x,y); break;
+      case 'eraser': Object.assign(c, emptyCell()); if(capitalA && capitalA.x===x && capitalA.y===y) capitalA=null; if(capitalB && capitalB.x===x && capitalB.y===y) capitalB=null; break;
+    }}
+
+    function terrKey(c){ return [c.owner,c.sea?1:0,c.river?1:0,c.mount?1:0,c.road?1:0,c.city?1:0,c.capA?1:0,c.capB?1:0].join(','); }
+    function floodFill(x,y,paintTool){ const targetKey=terrKey(map[y][x]); const seen=new Set(); const key=(x,y)=>x+','+y; const st=[{x,y}]; while(st.length){ const p=st.pop(); const k=key(p.x,p.y); if(seen.has(k)) continue; seen.add(k); if(!inBounds(p.x,p.y)) continue; if(terrKey(map[p.y][p.x])!==targetKey) continue; applyPaint(p.x,p.y,paintTool); for(const nb of neighbors4(p.x,p.y)) st.push(nb); } }
+
+    // ======= Capitals =======
+    function setCapital(side,x,y){ if(side==='A'){
+        if(capitalA) map[capitalA.y][capitalA.x].capA=false; capitalA={x,y}; const c=map[y][x];
+        c.capA=true; c.city=true; c.cityNative=1; if(c.owner===0) c.owner=1;
+      } else {
+        if(capitalB) map[capitalB.y][capitalB.x].capB=false; capitalB={x,y}; const c=map[y][x];
+        c.capB=true; c.city=true; c.cityNative=2; if(c.owner===0) c.owner=2;
+      } }
+
+    // ======= Units & Battles =======
+    function addUnit(side,x,y){ const c=map[y][x]; if(c.sea){ toast('🌊 Cannot place on sea.'); return; } units.push({id:nextUnitId++, side, x, y, acc:0, path:[], target:null, morale:1}); }
+    function removeUnitAt(x,y){ let removed=false; units=units.filter(u=>{ if(!removed && u.x===x && u.y===y){ removed=true; return false; } return true; }); }
+    function getUnitsAt(x,y,side=null){ return units.filter(u=> u.x===x && u.y===y && (side?u.side===side:true)); }
+    function sideName(s){ return s===1?'A':'B'; }
+    function cellController(c){ if(c.occupiedBy===1) return 1; if(c.occupiedBy===2) return 2; return c.owner; }
+    function setOccupiedBy(x,y,side, byUnit=null){ const c=map[y][x]; const prevCtrl=cellController(c);
+      if(c.owner && c.owner!==side){ c.occupiedBy=side; }
+      else if(c.owner===0){ c.owner=side; }
+      else if(c.owner===side && c.occupiedBy && c.occupiedBy!==side){ c.occupiedBy=0; }
+      if(c.city && prevCtrl!==side){ if(byUnit){ byUnit.morale *= 1.5; log(`💪 Unit ${byUnit.id} morale ×1.5 (now ×${byUnit.morale.toFixed(2)}) after city capture.`);} updateGlobalCityBonus(); }
+    }
+
+    function updateGlobalCityBonus(){ const count={1:0,2:0}; for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){ const c=map[y][x]; if(!c.city) continue; const ctrl=cellController(c); if(ctrl===0) continue; if(c.cityNative && c.cityNative!==ctrl) count[ctrl]++; } globalCityBonus[1]=1 + 0.05*count[1]; globalCityBonus[2]=1 + 0.05*count[2]; }
+
+    function tileModifiers(c,role){ let m=1; if(c.river){ m *= (role==='def'?1.15:0.85);} if(c.mount){ m *= (role==='def'?1.15:0.85);} if(c.city){ m *= (role==='def'?1.25:0.75);} if((c.capA||c.capB) && role==='def') m*=3.0; return m; }
+    function stackingPenaltyFactor(n){ if(n<=4) return 1; const extra=n-4; return Math.max(0.10, 1-0.15*extra); }
+
+    function groupStrength(x,y,side){ const g=getUnitsAt(x,y,side); let n=g.length; let s=n; s *= stackingPenaltyFactor(n); const tech=(side===1?techA:techB); const global=(side===1?globalCityBonus[1]:globalCityBonus[2]); let moraleAvg=1; if(g.length){ moraleAvg = g.reduce((a,u)=>a*u.morale,1)**(1/g.length); } return s*tech*global*moraleAvg; }
+
+    function resolveBattles(){ const contested=new Map(); for(const u of units){ const key=u.x+','+u.y; if(!contested.has(key)) contested.set(key,{x:u.x,y:u.y,a:[],b:[]}); const e=contested.get(key); (u.side===1?e.a:e.b).push(u); }
+      for(const spot of contested.values()){
+        if(spot.a.length && spot.b.length){ const c=map[spot.y][spot.x]; const controller=cellController(c); const nA=spot.a.length, nB=spot.b.length;
+          let sA=nA*techA*stackingPenaltyFactor(nA); let sB=nB*techB*stackingPenaltyFactor(nB);
+          sA*= (controller===1?tileModifiers(c,'def'):tileModifiers(c,'att')) * globalCityBonus[1] * avgMorale(spot.a);
+          sB*= (controller===2?tileModifiers(c,'def'):tileModifiers(c,'att')) * globalCityBonus[2] * avgMorale(spot.b);
+          const total=sA+sB; const pA= total>0 ? sA/total : 0.5; const roll=Math.random(); const winner=(roll<pA)?1:2;
+          const losers= winner===1? spot.b : spot.a; const winners= winner===1? spot.a : spot.b; for(const lu of losers){ const i=units.indexOf(lu); if(i>=0) units.splice(i,1);} setOccupiedBy(spot.x,spot.y,winner, winners[0]||null); log(`⚔️ Battle @ (${spot.x},${spot.y}) — ${sideName(winner)} wins (pA=${(pA*100).toFixed(0)}%)`);
+        }
+      }
+      updateGlobalCityBonus();
+    }
+    function avgMorale(arr){ if(!arr.length) return 1; let prod=1; for(const u of arr) prod*=u.morale; return Math.pow(prod,1/arr.length); }
+
+    // ======= Movement & Targeting (Squares) =======
+    function speedFor(c){ if(c.sea) return 0; if(c.road) return 2.0; if(c.river) return 0.5; if(c.mount) return 0.2; if(c.city) return 0.6; return 1.0; }
+    function pathCost(c){ if(c.sea) return Infinity; if(c.road) return 0.5; if(c.river) return 2.0; if(c.mount) return 5.0; if(c.city) return 1.667; return 1.0; }
+    function manhattan(a,b){ return Math.abs(a.x-b.x)+Math.abs(a.y-b.y); }
+
+    function aStar(start,goal){ const key=(x,y)=>x+','+y; const open=new Set([key(start.x,start.y)]); const came=new Map(); const g=new Map([[key(start.x,start.y),0]]); const f=new Map([[key(start.x,start.y),manhattan(start,goal)]]);
+      while(open.size){ let bestKey=null,bestF=Infinity; for(const k of open){ const val=f.get(k)??Infinity; if(val<bestF){bestF=val; bestKey=k;} }
+        const [cx,cy]=bestKey.split(',').map(Number);
+        if(cx===goal.x && cy===goal.y){ const path=[]; let ck=bestKey; while(came.has(ck)){ const [px,py]=ck.split(',').map(Number); path.push({x:px,y:py}); ck=came.get(ck); } path.reverse(); if(path.length && path[0].x===start.x && path[0].y===start.y) path.shift(); return path; }
+        open.delete(bestKey);
+        for(const nb of neighbors4(cx,cy)){
+          const ck=key(nb.x,nb.y); const tentative=(g.get(bestKey)??Infinity) + pathCost(map[nb.y][nb.x]);
+          if(tentative < (g.get(ck)??Infinity)){ came.set(ck,bestKey); g.set(ck,tentative); f.set(ck, tentative + manhattan(nb,goal)); if(!open.has(ck)) open.add(ck); }
+        }
+      }
+      return [];
+    }
+
+    function isBorderCell(x,y,side){ if(cellController(map[y][x])!==side) return false; for(const nb of neighbors4(x,y)){ const ctrl=cellController(map[nb.y][nb.x]); if(ctrl!==side && ctrl!==0) return true; } return false; }
+    function borderCells(side){ const arr=[]; for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){ if(isBorderCell(x,y,side)) arr.push({x,y}); } return arr; }
+    function hasEnemyWithinRadius(x,y,rad,side){ for(const e of units){ if(e.side!==side){ if(manhattan({x,y},{x:e.x,y:e.y})<=rad) return true; } } return false; }
+
+    function weakestEnemyWithinRadius(u,rad){ const enemy=u.side===1?2:1; let best=null; for(const e of units){ if(e.side!==enemy) continue; const d=manhattan(u,{x:e.x,y:e.y}); if(d>rad) continue; const str=groupStrength(e.x,e.y,enemy); if(!best){ best={x:e.x,y:e.y,str,d}; continue; } if(str<best.str){ best={x:e.x,y:e.y,str,d}; } else if(str===best.str){ if(d<best.d){ best={x:e.x,y:e.y,str,d}; } else if(d===best.d){ if(Math.random()<0.5){ best={x:e.x,y:e.y,str,d}; } } } } return best? {x:best.x,y:best.y} : null; }
+
+    function cellScore(c){ if(c.capA||c.capB) return 50; if(c.city) return 20; if(c.road) return 5; return 1; }
+
+    function chooseTarget(u){ const enemy=u.side===1?2:1; const ours=u.side; const ctrl=(x,y)=> cellController(map[y][x]);
+      const hereBorder = isBorderCell(u.x,u.y,ours);
+      const friends = getUnitsAt(u.x,u.y,ours).sort((a,b)=>a.id-b.id);
+      const isGarrison = hereBorder && friends.length>=1 && friends[0].id===u.id; // lowest-id holds
+
+      // (1) Border garrison; but border aggression takes precedence
+      if(hereBorder){ const t=weakestEnemyWithinRadius(u,5); if(t){ return {x:t.x,y:t.y, prio:2}; } if(friends.length===1){ return null; } }
+
+      // Keep borders covered
+      const borders = borderCells(ours);
+      const hasUnit = new Set(units.filter(x=>x.side===ours).map(x=>x.x+','+x.y));
+      const uncovered = borders.filter(b=> !hasUnit.has(b.x+','+b.y));
+      if(uncovered.length){
+        if(!hereBorder || friends.length>1){
+          let best=null, bd=1e9; for(const b of uncovered){ const d=manhattan(u,b); if(d<bd){ bd=d; best=b; } }
+          if(best) return {x:best.x,y:best.y, prio:1};
+        } else return null; // single garrison stays
+      }
+
+      const targets=[]; const push=(x,y,prio)=>targets.push({x,y,prio});
+
+      // (3) Capture nearest higher-score enemy-controlled cells
+      let bestScore=-1; let bestSet=[];
+      for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
+        const c=map[y][x]; const controller=ctrl(x,y);
+        if(controller!==0 && controller!==ours){ const score=cellScore(c); if(score>bestScore){ bestScore=score; bestSet=[{x,y,score}]; } else if(score===bestScore){ bestSet.push({x,y,score}); } }
+      }
+      if(bestSet.length){ bestSet.sort((a,b)=> manhattan(u,a)-manhattan(u,b)); const t=bestSet[0]; push(t.x,t.y,3); }
+
+      // (4) Take back national cities
+      for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){ const c=map[y][x]; if(c.city && c.cityNative===ours && ctrl(x,y)===enemy) push(x,y,4); }
+
+      // 5) Defend national cities (enemy within 3)
+      for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
+        const c=map[y][x]; if(c.city && ctrl(x,y)===ours){ for(const e of units){ if(e.side!==ours && manhattan({x,y},e)<=3){ push(e.x,e.y,5); break; } } }
+      }
+      // 6) Regroup to friendly city/capital
+      let bestCity=null, bd=1e9; for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
+        const c=map[y][x]; if((c.city||c.capA||c.capB) && ctrl(x,y)===ours){ const d=manhattan(u,{x,y}); if(d<bd){ bd=d; bestCity={x,y}; } }
+      }
+      if(bestCity) push(bestCity.x,bestCity.y,6);
+      // 7) Hunt inferior stacks (pWin>0.65)
+      const enemyCells=new Map(); for(const e of units){ if(e.side!==ours){ const k=e.x+','+e.y; enemyCells.set(k,{x:e.x,y:e.y}); } }
+      for(const g of enemyCells.values()){ const a=groupStrength(g.x,g.y,ours); const b=groupStrength(g.x,g.y,enemy); const p=a+b? a/(a+b):0.5; if(p>0.65) push(g.x,g.y,7); }
+
+      if(!targets.length){ // fallback to nearest enemy territory
+        let best=null, dmin=1e9; for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){ if(ctrl(x,y)===enemy){ const d=manhattan(u,{x,y}); if(d<dmin){ dmin=d; best={x,y}; } } } if(best) targets.push({x:best.x,y:best.y,prio:9});
+      }
+      targets.sort((A,B)=> (A.prio-B.prio) || (manhattan(u,A)-manhattan(u,B)) );
+      return targets[0]||null; // aggressive: don't filter by win chance
+    }
+
+    // ======= Points & Victory =======
+    function totalMapPoints(){ let sum=0; for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){ sum += cellScore(map[y][x]); } return sum; }
+    function controlledPoints(side){ let sum=0; for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){ const c=map[y][x]; if(cellController(c)===side) sum += cellScore(c); } return sum; }
+
+    function checkVictory(){ const total=totalMapPoints(); const a=controlledPoints(1); const b=controlledPoints(2); const aPct=a/total, bPct=b/total; if(aPct>=0.90 || bPct>=0.90){ running=false; cancelAnimationFrame(raf); const winner = aPct>=0.90?1:2; log(`🏁 Victory by points! Country ${sideName(winner)} controls ${(winner===1?aPct:bPct)*100}% of map points.`); toast(`🏁 ${sideName(winner)} wins (≥90% points)`); }
+      const pctA=Math.round(a*100/total), pctB=Math.round(b*100/total); meterA.style.width=pctA+'%'; meterB.style.width=pctB+'%'; statA.textContent=pctA+'%'; statB.textContent=pctB+'%'; }
+
+    function controlledCities(side, excludeCapital=true){ const arr=[]; for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){ const c=map[y][x]; if(!c.city) continue; if(cellController(c)!==side) continue; if(excludeCapital && ((capitalA && side===1 && capitalA.x===x && capitalA.y===y) || (capitalB && side===2 && capitalB.x===x && capitalB.y===y))) continue; arr.push({x,y}); } return arr; }
+
+    function tick(){ if(step>0 && reinfInterval>0 && step % reinfInterval===0){
+        // Capital spawns
+        if(reinfA>0 && capitalA) for(let i=0;i<reinfA;i++) if(getUnitsAt(capitalA.x,capitalA.y,1).length<10) addUnit(1,capitalA.x,capitalA.y);
+        if(reinfB>0 && capitalB) for(let i=0;i<reinfB;i++) if(getUnitsAt(capitalB.x,capitalB.y,2).length<10) addUnit(2,capitalB.x,capitalB.y);
+        // City spawns (optional, exclude capitals)
+        if(reinforceFromCities[1] && reinfA>0){ for(const p of controlledCities(1,true)){ for(let i=0;i<reinfA;i++) if(getUnitsAt(p.x,p.y,1).length<10) addUnit(1,p.x,p.y); } }
+        if(reinforceFromCities[2] && reinfB>0){ for(const p of controlledCities(2,true)){ for(let i=0;i<reinfB;i++) if(getUnitsAt(p.x,p.y,2).length<10) addUnit(2,p.x,p.y); } }
+        log(`➕ Reinforcements — A: ${reinfA} @ capital${reinforceFromCities[1]?'+cities':''}, B: ${reinfB} @ capital${reinforceFromCities[2]?'+cities':''}`);
+      }
+      for(const u of units){ const here=getUnitsAt(u.x,u.y); if(here.some(x=>x.side!==u.side)) continue; // battle will handle
+        const ours=u.side; const hereBorder=isBorderCell(u.x,u.y,ours); const friends=getUnitsAt(u.x,u.y,ours).sort((a,b)=>a.id-b.id); const isGarrison= hereBorder && friends.length>=1 && friends[0].id===u.id;
+
+        const borderWeakTarget = hereBorder ? weakestEnemyWithinRadius(u,5) : null;
+        const mustHold = hereBorder && friends.length===1 && !borderWeakTarget;
+        if(mustHold){ u.path=[]; continue; }
+
+        if(!u.path || u.path.length===0 || !u.target){ const tgt=chooseTarget(u); u.target=tgt; if(tgt){ u.path=aStar({x:u.x,y:u.y},tgt); } else { u.path=[]; } }
+        if(!u.path || u.path.length===0) continue; const next=u.path[0]; const nc=map[next.y][next.x]; const spd=speedFor(nc); if(spd<=0){ u.path=[]; continue; }
+        if(getUnitsAt(next.x,next.y,ours).length>=10 && !getUnitsAt(next.x,next.y).some(z=>z.side!==ours)){ u.path=[]; continue; }
+        u.acc+=spd; while(u.acc>=1 && u.path.length){ const stepTo=u.path.shift(); const c=map[stepTo.y][stepTo.x]; if(c.sea){ u.path=[]; break; } u.x=stepTo.x; u.y=stepTo.y; u.acc-=1; const ctrl=cellController(c); const others=getUnitsAt(u.x,u.y).filter(o=>o!==u); const hasEnemy=others.some(o=>o.side!==u.side);
+          if(!hasEnemy) setOccupiedBy(u.x,u.y,u.side,u); // liberate on pass-through
+          if(!u.target || (u.x===u.target.x && u.y===u.target.y)) u.path=[]; }
+      }
+      resolveBattles(); step++; updateHud(); draw(); checkVictory(); }
+
+    function loop(ts){ if(!running){ cancelAnimationFrame(raf); raf=null; return; } if(!loop.last) loop.last=ts; if(!loop.acc) loop.acc=0; const dt=ts-loop.last; loop.last=ts; loop.acc+=dt; while(loop.acc>=stepIntervalMs){ tick(); loop.acc-=stepIntervalMs; } raf=requestAnimationFrame(loop); }
+    function startSim(){ if(!running){ running=true; raf=requestAnimationFrame(loop); toast('▶ Simulation started.'); } }
+    function pauseSim(){ if(running){ running=false; cancelAnimationFrame(raf); raf=null; toast('⏸ Paused.'); } }
+
+    // ======= Rendering (Squares) =======
+    function draw(){ ctx.clearRect(0,0,W,H); ctx.fillStyle='#0b0f22'; ctx.fillRect(0,0,W,H);
+      for(let y=0;y<ROWS;y++){
+        for(let x=0;x<COLS;x++){
+          const c=map[y][x]; const {px,py}=cellToPixel(x,y);
+          if(c.owner===1){ ctx.fillStyle=COLORS[TERRAIN.A]; ctx.fillRect(px,py,CELL,CELL);} else if(c.owner===2){ ctx.fillStyle=COLORS[TERRAIN.B]; ctx.fillRect(px,py,CELL,CELL);} else { ctx.fillStyle='#0c122a'; ctx.fillRect(px,py,CELL,CELL);}          
+          if(c.sea){ ctx.fillStyle=COLORS[TERRAIN.SEA]; ctx.fillRect(px,py,CELL,CELL);} 
+          if(c.river){ ctx.fillStyle=COLORS[TERRAIN.RIVER]; ctx.fillRect(px,py,CELL,CELL);} 
+          if(c.mount){ ctx.fillStyle=COLORS[TERRAIN.MOUNT]; ctx.fillRect(px,py,CELL,CELL);} 
+          if(c.road){ ctx.fillStyle=COLORS[TERRAIN.ROAD]; ctx.fillRect(px+CELL*0.4,py,CELL*0.2,CELL); ctx.fillRect(px,py+CELL*0.4,CELL,CELL*0.2);} 
+          if(c.city){ ctx.fillStyle=COLORS[TERRAIN.CITY]; ctx.beginPath(); ctx.arc(px+CELL/2, py+CELL/2, CELL*0.35, 0, Math.PI*2); ctx.fill(); }
+          if(c.capA||c.capB){ drawStar(px+CELL/2, py+CELL/2, CELL*0.45, COLORS[TERRAIN.CITY], '#f0e6ff'); }
+          if(c.occupiedBy===1){ ctx.fillStyle=rgba(COLORS.A_OCC,0.65); ctx.fillRect(px,py,CELL,CELL);} else if(c.occupiedBy===2){ ctx.fillStyle=rgba(COLORS.B_OCC,0.65); ctx.fillRect(px,py,CELL,CELL);} 
+          ctx.strokeStyle='#101739'; ctx.lineWidth=1; ctx.strokeRect(px,py,CELL,CELL);
+        }
+      }
+      const grouped=new Map(); for(const u of units){ const k=u.x+','+u.y+','+u.side; if(!grouped.has(k)) grouped.set(k,{x:u.x,y:u.y,side:u.side,n:0}); grouped.get(k).n++; }
+      for(const g of grouped.values()){ const {px,py}=cellToPixel(g.x,g.y); drawCross(px+CELL/2, py+CELL/2, g.side===1? '#ffd11a':'#99ff99'); if(g.n>1){ ctx.fillStyle='#fff'; ctx.font='bold 12px ui-sans-serif'; ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillText(String(g.n), px+CELL/2, py+CELL-16); } }
+
+      const total=totalMapPoints(); const a=controlledPoints(1), b=controlledPoints(2); const pctA=Math.round(a*100/total), pctB=Math.round(b*100/total); meterA.style.width=pctA+'%'; meterB.style.width=pctB+'%'; statA.textContent=pctA+'%'; statB.textContent=pctB+'%';
+    }
+    function drawCross(cx,cy,color){ ctx.save(); ctx.strokeStyle=color; ctx.lineWidth=2; ctx.lineCap='round'; const s=CELL*0.7; ctx.beginPath(); ctx.moveTo(cx-s/2,cy); ctx.lineTo(cx+s/2,cy); ctx.stroke(); ctx.beginPath(); ctx.moveTo(cx,cy-s/2); ctx.lineTo(cx,cy+s/2); ctx.stroke(); ctx.restore(); }
+    function drawStar(cx,cy,r,fill,stroke){ const spikes=5; let rot=Math.PI/2*3; let x=cx,y=cy; const step=Math.PI/spikes; ctx.save(); ctx.beginPath(); ctx.moveTo(cx, cy-r); for(let i=0;i<spikes;i++){ x=cx+Math.cos(rot)*r; y=cy+Math.sin(rot)*r; ctx.lineTo(x,y); rot+=step; x=cx+Math.cos(rot)*r*0.5; y=cy+Math.sin(rot)*r*0.5; ctx.lineTo(x,y); rot+=step; } ctx.lineTo(cx, cy-r); ctx.closePath(); ctx.fillStyle=fill; ctx.fill(); ctx.lineWidth=2; ctx.strokeStyle=stroke; ctx.stroke(); ctx.restore(); }
+    function rgba(hex,a){ const c=hex.replace('#',''); const r=parseInt(c.slice(0,2),16), g=parseInt(c.slice(2,4),16), b=parseInt(c.slice(4,6),16); return `rgba(${r},${g},${b},${a})`; }
+
+    // ======= Save / Load =======
+    function exportState(){ return { v:9, map, units, pools:{A:poolA,B:poolB}, caps:{A:capitalA,B:capitalB}, mods:{techA,techB,reinfA,reinfB,reinfInterval,reinforceFromCities}, step }; }
+    function importState(s){ if(!s||!s.map) return; map=s.map; units=s.units||[]; nextUnitId=Math.max(1,...units.map(u=>u.id+1)); poolA=s.pools?.A??0; poolB=s.pools?.B??0; capitalA=s.caps?.A??null; capitalB=s.caps?.B??null; techA=s.mods?.techA??1; techB=s.mods?.techB??1; reinfA=s.mods?.reinfA??0; reinfB=s.mods?.reinfB??0; reinfInterval=s.mods?.reinfInterval??20; reinforceFromCities=s.mods?.reinforceFromCities??{1:false,2:false}; step=s.step??0; forcesAInput.value=poolA; forcesBInput.value=poolB; updatePools(); techAInput.value=techA; techBInput.value=techB; reinfAInput.value=reinfA; reinfBInput.value=reinfB; reinfStepsInput.value=reinfInterval; hudTechA.textContent=techA.toFixed(2); hudTechB.textContent=techB.toFixed(2); updateHud(); updateGlobalCityBonus(); reinforceCitiesACheck.checked=!!reinforceFromCities[1]; reinforceCitiesBCheck.checked=!!reinforceFromCities[2]; draw(); }
+
+    // ======= UX =======
+    function clampInt(v,min,max){ v=parseInt(v,10); if(isNaN(v)) v=min; return Math.max(min, Math.min(max,v)); }
+    function toast(m){ log(m); }
+    function log(msg){ const p=document.createElement('p'); p.textContent=`[${new Date().toLocaleTimeString()}] ${msg}`; logEl.appendChild(p); logEl.scrollTop=logEl.scrollHeight; }
+    function fitBoard(){ const viewport=document.getElementById('viewport'); const fixed=document.getElementById('fixed'); const r=viewport.getBoundingClientRect(); const scale=Math.min((r.width-24)/W, (r.height-24)/H); fixed.style.transform=`scale(${scale})`; }
+
+    // Inputs
+    brushSizeInput.oninput=()=>{ brushRadius=parseInt(brushSizeInput.value,10); brushSizeVal.textContent='r='+brushRadius; };
+    btnClear.onclick=()=>{ if(confirm('Clear map?')){ map=Array.from({length:ROWS},()=>Array.from({length:COLS}, emptyCell)); units=[]; nextUnitId=1; poolA=50; poolB=50; capitalA=capitalB=null; step=0; running=false; cancelAnimationFrame(raf); raf=null; logEl.innerHTML=''; globalCityBonus={1:0,2:0}; updatePools(); draw(); } };
+    btnSave.onclick=()=>{ localStorage.setItem('warsim_square_save', JSON.stringify(exportState())); toast('💾 Saved to localStorage.'); };
+    btnLoad.onclick=()=>{ const s=localStorage.getItem('warsim_square_save'); if(s){ importState(JSON.parse(s)); toast('📥 Loaded.'); } else toast('No save found.'); };
+    btnExport.onclick=()=>{ const blob=new Blob([JSON.stringify(exportState(),null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='warsim_square.json'; a.click(); URL.revokeObjectURL(url); };
+    btnImport.onclick=()=> importFile.click();
+    importFile.onchange=(e)=>{ const f=e.target.files[0]; if(!f) return; const fr=new FileReader(); fr.onload=()=>{ try{ importState(JSON.parse(fr.result)); toast('✅ Import OK.'); }catch(err){ toast('❌ Import failed.'); console.error(err);} }; fr.readAsText(f); };
+
+    forcesAInput.onchange=()=>{ poolA=clampInt(forcesAInput.value,0,99999); updatePools(); };
+    forcesBInput.onchange=()=>{ poolB=clampInt(forcesBInput.value,0,99999); updatePools(); };
+    placeABtn.onclick=()=> setActiveTool('unitA');
+    placeBBtn.onclick=()=> setActiveTool('unitB');
+    eraseUnitsBtn.onclick=()=> setActiveTool('unitErase');
+
+    techAInput.onchange=()=>{ techA=parseFloat(techAInput.value)||1; hudTechA.textContent=techA.toFixed(2); };
+    techBInput.onchange=()=>{ techB=parseFloat(techBInput.value)||1; hudTechB.textContent=techB.toFixed(2); };
+    reinfAInput.onchange=()=>{ reinfA=clampInt(reinfAInput.value,0,9999); updateHud(); };
+    reinfBInput.onchange=()=>{ reinfB=clampInt(reinfBInput.value,0,9999); updateHud(); };
+    reinfStepsInput.onchange=()=>{ reinfInterval=clampInt(reinfStepsInput.value,1,99999); updateHud(); };
+    reinforceCitiesACheck.onchange=()=>{ reinforceFromCities[1]=reinforceCitiesACheck.checked; updateHud(); };
+    reinforceCitiesBCheck.onchange=()=>{ reinforceFromCities[2]=reinforceCitiesBCheck.checked; updateHud(); };
+    simSpeedInput.onchange=()=>{ const s=clampInt(simSpeedInput.value,1,60); stepIntervalMs=Math.round(1000/s); updateHud(); };
+
+    btnStart.onclick=()=> startSim();
+    btnPause.onclick=()=> pauseSim();
+    btnReset.onclick=()=>{ if(confirm('Reset simulation counters?')){ step=0; updateHud(); draw(); } };
+
+    function updatePools(){ remA.textContent=poolA+' left'; remB.textContent=poolB+' left'; forcesAInput.value=poolA; forcesBInput.value=poolB; }
+    function updateHud(){ hudReinf.textContent=`${reinfA}/${reinfInterval}` + ` · cities: ${reinforceFromCities[1]||reinforceFromCities[2] ? 'on' : 'off'}`; hudTechA.textContent=techA.toFixed(2); hudTechB.textContent=techB.toFixed(2); stepCount.textContent=`Step ${step}`; }
+
+    // Fit board & init
+    function init(){ draw(); fitBoard(); updatePools(); updateHud(); updateGlobalCityBonus(); log('🧭 Aggressive mode + city reinforcements (optional). Victory by ≥90% points.'); }
+    window.addEventListener('resize', fitBoard);
+    init();
+    reinforceCitiesACheck.checked = reinforceFromCities[1];
+    reinforceCitiesBCheck.checked = reinforceFromCities[2];
+  </script>
+</body>
+</html>
